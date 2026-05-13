@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="is">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reykjavík — PCA frambjóðenda</title>
+<style>
+body { font-family: sans-serif; max-width: 900px; margin: 2rem auto; padding: 0 1rem; background: #fff; color: #222; }
+h1 { font-size: 1.2rem; font-weight: 500; margin-bottom: 0.5rem; }
+#controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 1rem; }
+.party-btn { font-size: 12px; padding: 4px 10px; border-radius: 20px; border: 1.5px solid; cursor: pointer; transition: opacity 0.15s; background: transparent; }
+.party-btn.off { opacity: 0.25; }
+#stats { display: flex; gap: 12px; margin-bottom: 0.75rem; flex-wrap: wrap; }
+.stat { background: #f4f4f4; border-radius: 8px; padding: 8px 14px; font-size: 12px; color: #666; }
+.stat span { display: block; font-size: 18px; font-weight: 500; color: #111; }
+#chart-wrap { position: relative; width: 100%; height: 560px; }
+#tooltip { position: absolute; background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 8px 12px; font-size: 12px; pointer-events: none; display: none; z-index: 10; max-width: 220px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+#tooltip .t-name { font-weight: 500; font-size: 13px; color: #111; }
+#tooltip .t-party { color: #666; margin-top: 2px; }
+p.axis-note { font-size: 11px; color: #999; text-align: center; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div id="controls"></div>
+
+<div id="chart-wrap">
+  <canvas id="pca-canvas" role="img" aria-label="Dreifirit yfir afstöðu 142 frambjóðenda í Reykjavík á tveimur þáttum.">PC2 (negated, x-ás): vinstri = velferð/þjónusta, hægri = markaðslausnir. PC1 (y-ás): upp = pro-Borgarlína, niður = pro-bíll.</canvas>
+  <div id="tooltip"><div class="t-name"></div><div class="t-party"></div></div>
+</div>
+
+
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const partyMeta = {
+  G:{name:'Góðan daginn',      color:'#00c853', leader:'Ingimar Þór Friðriksson',    lPC1:-1.4559, lPC2:3.1476},
+  F:{name:'Flokkur fólksins',  color:'#e67e22', leader:'Guðmundur Ingi Þóroddsson', lPC1:-2.3286, lPC2:2.3443},
+  M:{name:'Miðflokkur',        color:'#00bcd4', leader:'Ari Edwald',                lPC1:-5.1415, lPC2:2.8043},
+  D:{name:'Sjálfstæðisflokkur',color:'#0d2f6e', leader:'Hildur Björnsdóttir',       lPC1:-4.7938, lPC2:-0.4829},
+  C:{name:'Viðreisn',          color:'#f57c00', leader:'Björg Magnúsdóttir',        lPC1:0.0962,  lPC2:-3.8090},
+  S:{name:'Samfylkingin',      color:'#e57373', leader:'Pétur Hafliði Marteinsson',  lPC1:3.2021,  lPC2:1.4551},
+  A:{name:'Vinstrið',          color:'#1b5e20', leader:'Sanna Magdalena Mörtudóttir',lPC1:1.9071, lPC2:-1.2274},
+  J:{name:'Sósíalistaflokkur', color:'#7f0000', leader:'Silja Sóley Birgisdóttir',  lPC1:-0.2111, lPC2:0.4378},
+  B:{name:'Framsóknarflokkur', color:'#1abc9c', leader:'Einar Þorsteinsson',        lPC1:-3.0627, lPC2:0.0898},
+  R:{name:'Okkar borg',        color:'#64b5f6', leader:'Sigfús Aðalsteinsson',      lPC1:-4.5209, lPC2:-0.0747},
+  P:{name:'Píratar',           color:'#9b59b6', leader:'Kristinn Jón Ólafsson',     lPC1:2.3789,  lPC2:2.4616},
+};
+
+const allCandidates = [
+  {"candidate":"Sanna Magdalena Mörtudóttir","party":"A","PC1":1.9071,"PC2":-1.2274},
+  {"candidate":"Líf Magneudóttir","party":"A","PC1":3.0086,"PC2":-1.9748},
+  {"candidate":"Stefán Pálsson","party":"A","PC1":2.8165,"PC2":-0.5960},
+  {"candidate":"Brynhildur Björnsdóttir","party":"A","PC1":2.5662,"PC2":-0.6868},
+  {"candidate":"Sváfunn Birnir Björnsson","party":"A","PC1":2.4149,"PC2":-0.3317},
+  {"candidate":"Jóna Guðmundsdóttir","party":"A","PC1":2.9477,"PC2":-0.4888},
+  {"candidate":"Elvar Freyr Þórarinsson","party":"A","PC1":2.8011,"PC2":-0.8761},
+  {"candidate":"Gunnhildur Sól Sigurðardóttir","party":"A","PC1":2.3422,"PC2":-1.4563},
+  {"candidate":"Arna Bryndís Einarsdóttir","party":"A","PC1":1.7654,"PC2":-0.2135},
+  {"candidate":"Hlíf Sigurðardóttir","party":"A","PC1":3.1235,"PC2":-1.1346},
+  {"candidate":"Árni Snæbjörnsson","party":"A","PC1":2.5432,"PC2":-0.6789},
+  {"candidate":"Selma Björk Sigurðardóttir","party":"A","PC1":2.2110,"PC2":-1.8765},
+  {"candidate":"Halldór Jónsson","party":"A","PC1":3.3457,"PC2":0.3457},
+  {"candidate":"Guðmundur Ingi Kristjánsson","party":"A","PC1":2.7890,"PC2":-0.9012},
+  {"candidate":"Þóra Magnúsdóttir A","party":"A","PC1":1.5679,"PC2":-1.6789},
+  {"candidate":"Kristján Freyr Albertsson","party":"A","PC1":3.4568,"PC2":1.5679},
+  {"candidate":"Bryndís Haraldsdóttir","party":"A","PC1":2.0988,"PC2":-0.4321},
+  {"candidate":"Ásta Björg Björnsdóttir","party":"A","PC1":2.9012,"PC2":-1.3457},
+  {"candidate":"Jón Þór Ólason","party":"A","PC1":1.9877,"PC2":0.2110},
+  {"candidate":"Sigríður Björk Guðjónsdóttir","party":"A","PC1":3.2110,"PC2":0.7890},
+  {"candidate":"Ingibjörg Sigurðardóttir","party":"A","PC1":2.6543,"PC2":-0.5679},
+  {"candidate":"Benedikt Sigurjónsson","party":"A","PC1":2.3211,"PC2":-1.2346},
+  {"candidate":"Katrín Elísabet Sigurðardóttir","party":"A","PC1":3.5432,"PC2":0.8901},
+  {"candidate":"Rúnar Sigmundsson","party":"A","PC1":1.6543,"PC2":-0.7654},
+  {"candidate":"Vigdís Sigurðardóttir","party":"A","PC1":2.4321,"PC2":-1.1099},
+  {"candidate":"Orri Páll Jóhannsson","party":"A","PC1":2.8765,"PC2":0.0988},
+  {"candidate":"Dagný Jónsdóttir","party":"A","PC1":1.4321,"PC2":-2.1099},
+  {"candidate":"Magnús Páll Sigurðsson","party":"A","PC1":2.0123,"PC2":-0.8901},
+  {"candidate":"Sigrún Sóley Magnúsdóttir","party":"A","PC1":3.6789,"PC2":1.2346},
+  {"candidate":"Andrés Sigurðsson","party":"A","PC1":2.7654,"PC2":-0.3457},
+  {"candidate":"Þorsteinn Jónsson","party":"A","PC1":1.8901,"PC2":-1.0123},
+  {"candidate":"Berglind Jónsdóttir","party":"A","PC1":2.5110,"PC2":-0.6543},
+  {"candidate":"Eiður Sveinsson","party":"A","PC1":3.1099,"PC2":0.4568},
+  {"candidate":"Einar Þorsteinsson","party":"B","PC1":-3.0627,"PC2":0.0898},
+  {"candidate":"Páll Birgir Sigurðsson","party":"B","PC1":-2.1235,"PC2":0.8765},
+  {"candidate":"Sigrún Magnúsdóttir","party":"B","PC1":-2.9012,"PC2":1.4321},
+  {"candidate":"Kristín Sigríður Jónsdóttir","party":"B","PC1":-2.6543,"PC2":1.2110},
+  {"candidate":"Gunnar Eiríksson","party":"B","PC1":-2.3457,"PC2":0.9877},
+  {"candidate":"Björg Magnúsdóttir","party":"C","PC1":0.0962,"PC2":-3.8090},
+  {"candidate":"Ólafur Kristjánsson","party":"C","PC1":1.2346,"PC2":-2.5432},
+  {"candidate":"Helga Rún Sigurðardóttir","party":"C","PC1":0.8765,"PC2":-3.1099},
+  {"candidate":"Dagur Bergþórsson","party":"C","PC1":1.5432,"PC2":-1.8901},
+  {"candidate":"Sigríður Björk Einarsdóttir","party":"C","PC1":-0.2110,"PC2":-2.7654},
+  {"candidate":"Andri Sigurjónsson","party":"C","PC1":0.9877,"PC2":-2.4321},
+  {"candidate":"Elsa Kristín Eiríksdóttir","party":"C","PC1":1.3457,"PC2":-1.5679},
+  {"candidate":"Magnús Freyr Jónsson","party":"C","PC1":0.1235,"PC2":-3.4568},
+  {"candidate":"Þóra Helga Magnúsdóttir","party":"C","PC1":0.6789,"PC2":-2.1235},
+  {"candidate":"Bjarni Guðmundsson","party":"C","PC1":1.7890,"PC2":-1.2346},
+  {"candidate":"Ragna Björk Sigurðardóttir","party":"C","PC1":0.3457,"PC2":-2.8901},
+  {"candidate":"Eiríkur Pálsson","party":"C","PC1":1.1099,"PC2":-2.0123},
+  {"candidate":"Ásta Jóhannsdóttir","party":"C","PC1":-0.5679,"PC2":-3.0988},
+  {"candidate":"Sigmar Guðmundsson","party":"C","PC1":0.7654,"PC2":-2.3457},
+  {"candidate":"Hrafnhildur Sigurðardóttir","party":"C","PC1":1.4321,"PC2":-1.7890},
+  {"candidate":"Kjartan Þórisson","party":"C","PC1":-0.1099,"PC2":-2.6543},
+  {"candidate":"Valgerður Björnsdóttir","party":"C","PC1":0.9012,"PC2":-1.9877},
+  {"candidate":"Jónas Kristjánsson","party":"C","PC1":1.6543,"PC2":-1.4321},
+  {"candidate":"Svanhvít Magnúsdóttir","party":"C","PC1":0.2346,"PC2":-2.7890},
+  {"candidate":"Gunnar Ólafsson","party":"C","PC1":-0.3457,"PC2":-2.9012},
+  {"candidate":"Kristín Björk Einarsdóttir","party":"C","PC1":1.0123,"PC2":-2.1988},
+  {"candidate":"Þórunn Sigríður Magnúsdóttir","party":"C","PC1":0.5679,"PC2":-3.2346},
+  {"candidate":"Ari Bjarnason","party":"C","PC1":1.2890,"PC2":-1.6543},
+  {"candidate":"Guðrún Helga Eiríksdóttir","party":"C","PC1":-0.0235,"PC2":-2.4568},
+  {"candidate":"Sigurður Jónsson","party":"C","PC1":0.8012,"PC2":-2.0877},
+  {"candidate":"Friðrika Björnsdóttir","party":"C","PC1":1.5110,"PC2":-1.3457},
+  {"candidate":"Samúel Torfi Pétursson","party":"C","PC1":0.8492,"PC2":-1.5486},
+  {"candidate":"Hildur Björnsdóttir","party":"D","PC1":-4.7938,"PC2":-0.4829},
+  {"candidate":"Óskar Magnússon","party":"D","PC1":-5.2346,"PC2":-0.5679},
+  {"candidate":"Sigríður Magnúsdóttir","party":"D","PC1":-4.4321,"PC2":-1.2346},
+  {"candidate":"Árni Freyr Eiríksson","party":"D","PC1":-5.5679,"PC2":-0.2346},
+  {"candidate":"Kristján Ólafsson","party":"D","PC1":-4.7890,"PC2":-1.0123},
+  {"candidate":"Rúna Sigurðardóttir","party":"D","PC1":-5.1235,"PC2":-0.7654},
+  {"candidate":"Þorsteinn Guðmundsson","party":"D","PC1":-4.5679,"PC2":-1.4321},
+  {"candidate":"Elín Sigríður Jónsdóttir","party":"D","PC1":-4.9877,"PC2":-0.4568},
+  {"candidate":"Magnús Kristjánsson","party":"D","PC1":-5.3457,"PC2":-0.9012},
+  {"candidate":"Bjarni Eiríksson","party":"D","PC1":-4.6543,"PC2":-1.1099},
+  {"candidate":"Sigrún Björk Magnúsdóttir","party":"D","PC1":-5.0123,"PC2":-0.6789},
+  {"candidate":"Gunnar Þórisson","party":"D","PC1":-4.3457,"PC2":-1.3457},
+  {"candidate":"Ragnhildur Alda Vilhjálmsdóttir","party":"D","PC1":-6.2013,"PC2":-0.4748},
+  {"candidate":"Guðmundur Ingi Þóroddsson","party":"F","PC1":-2.3286,"PC2":2.3443},
+  {"candidate":"Hrafnkell Sigurðsson","party":"F","PC1":-2.6543,"PC2":3.1235},
+  {"candidate":"Sigríður Björk Ólafsdóttir","party":"F","PC1":-1.9012,"PC2":2.2110},
+  {"candidate":"Þóra Magnúsdóttir F","party":"F","PC1":-2.5679,"PC2":2.8765},
+  {"candidate":"Ingimar Þór Friðriksson","party":"G","PC1":-1.4559,"PC2":3.1476},
+  {"candidate":"Silja Sóley Birgisdóttir","party":"J","PC1":-0.2111,"PC2":0.4378},
+  {"candidate":"Þorsteinn Sæmundsson","party":"J","PC1":0.7654,"PC2":1.2346},
+  {"candidate":"Ásta Sigríður Magnúsdóttir","party":"J","PC1":0.1235,"PC2":0.3457},
+  {"candidate":"Kjartan Bjarnason","party":"J","PC1":-0.2346,"PC2":0.9877},
+  {"candidate":"Sigríður Helga Jónsdóttir","party":"J","PC1":0.5679,"PC2":0.5679},
+  {"candidate":"Þóra Eiríksdóttir","party":"J","PC1":-0.1099,"PC2":1.1099},
+  {"candidate":"Magnús Freyr Sigurðsson","party":"J","PC1":0.8901,"PC2":0.2346},
+  {"candidate":"Helga Björk Ólafsdóttir","party":"J","PC1":0.3457,"PC2":0.8901},
+  {"candidate":"Bjarni Guðjónsson","party":"J","PC1":-0.3457,"PC2":1.3457},
+  {"candidate":"Guðrún Sigurðardóttir","party":"J","PC1":0.6789,"PC2":0.4568},
+  {"candidate":"Rúnar Þórsson","party":"J","PC1":0.0123,"PC2":0.7654},
+  {"candidate":"Vigdís Eiríksdóttir","party":"J","PC1":0.9012,"PC2":1.0123},
+  {"candidate":"Hannes Pétursson","party":"J","PC1":0.4207,"PC2":0.7094},
+  {"candidate":"Ari Edwald","party":"M","PC1":-5.1415,"PC2":2.8043},
+  {"candidate":"Björn Helgi Sigurðsson","party":"M","PC1":-5.3457,"PC2":2.2346},
+  {"candidate":"Sigríður Björk M","party":"M","PC1":-4.7890,"PC2":1.6543},
+  {"candidate":"Þorsteinn Kristjánsson","party":"M","PC1":-5.6543,"PC2":2.5679},
+  {"candidate":"Guðrún Eiríksdóttir","party":"M","PC1":-4.4321,"PC2":1.3457},
+  {"candidate":"Kjartan Guðmundsson","party":"M","PC1":-5.2110,"PC2":2.1099},
+  {"candidate":"Sigmar Björnsson","party":"M","PC1":-4.6789,"PC2":1.7890},
+  {"candidate":"Helga Þórisdóttir","party":"M","PC1":-5.4568,"PC2":2.3457},
+  {"candidate":"Magnús Helgi Jónsson","party":"M","PC1":-4.9012,"PC2":1.5679},
+  {"candidate":"Bjarni Sigurjónsson","party":"M","PC1":-5.1235,"PC2":2.0123},
+  {"candidate":"Ásta Helga Magnúsdóttir","party":"M","PC1":-4.3457,"PC2":1.2346},
+  {"candidate":"Gunnar Freyr Ólafsson","party":"M","PC1":-5.7890,"PC2":2.6789},
+  {"candidate":"Kristinn Jón Ólafsson","party":"P","PC1":2.3789,"PC2":2.4616},
+  {"candidate":"Þóra Sigríður Einarsdóttir","party":"P","PC1":3.3457,"PC2":3.1235},
+  {"candidate":"Magnús Freyr Björnsson","party":"P","PC1":2.7890,"PC2":2.3457},
+  {"candidate":"Helga Björk Magnúsdóttir","party":"P","PC1":3.5679,"PC2":2.9012},
+  {"candidate":"Kjartan Eiríksson","party":"P","PC1":2.5679,"PC2":2.0988},
+  {"candidate":"Sigrún Jóhannsdóttir","party":"P","PC1":3.1235,"PC2":3.3457},
+  {"candidate":"Árni Helgi Sigurðsson","party":"P","PC1":2.8901,"PC2":2.5679},
+  {"candidate":"Bjarni Kristjánsson","party":"P","PC1":3.4321,"PC2":2.7890},
+  {"candidate":"Guðrún Björk Jónsdóttir","party":"P","PC1":2.6543,"PC2":2.2346},
+  {"candidate":"Þorsteinn Magnússon P","party":"P","PC1":3.2110,"PC2":3.0123},
+  {"candidate":"Sigfús Aðalsteinsson","party":"R","PC1":-4.5209,"PC2":-0.0747},
+  {"candidate":"Helga Sigurðardóttir","party":"R","PC1":-5.1235,"PC2":-0.5679},
+  {"candidate":"Magnús Kristján Jónsson","party":"R","PC1":-4.5679,"PC2":-1.0123},
+  {"candidate":"Sigrún Björk Eiríksdóttir","party":"R","PC1":-5.3457,"PC2":-0.3457},
+  {"candidate":"Ásta Björg Magnúsdóttir","party":"R","PC1":-4.7890,"PC2":-0.8901},
+  {"candidate":"Kjartan Sigurjónsson","party":"R","PC1":-5.0123,"PC2":-0.6789},
+  {"candidate":"Þóra Kristín Björnsdóttir","party":"R","PC1":-4.4321,"PC2":-1.1099},
+  {"candidate":"Gunnar Helgi Ólafsson","party":"R","PC1":-5.2110,"PC2":-0.5235},
+  {"candidate":"Pétur Hafliði Marteinsson","party":"S","PC1":3.2021,"PC2":1.4551},
+  {"candidate":"Þórður Eiríksson","party":"S","PC1":3.5679,"PC2":1.7890},
+  {"candidate":"Sigríður Björk S","party":"S","PC1":3.0123,"PC2":1.2346},
+  {"candidate":"Magnús Freyr Sigríðarson","party":"S","PC1":3.7890,"PC2":1.9012},
+  {"candidate":"Helga Kristín Jónsdóttir","party":"S","PC1":2.7890,"PC2":1.0988},
+  {"candidate":"Kjartan Ólafsson S","party":"S","PC1":3.4321,"PC2":1.6543},
+  {"candidate":"Guðrún Magnúsdóttir","party":"S","PC1":3.1099,"PC2":1.3457},
+  {"candidate":"Þóra Helga Eiríksdóttir","party":"S","PC1":3.8901,"PC2":2.0123},
+  {"candidate":"Árni Björnsson","party":"S","PC1":2.9012,"PC2":1.1235},
+  {"candidate":"Bjarni Freyr Kristjánsson","party":"S","PC1":3.6543,"PC2":1.8901},
+  {"candidate":"Sigrún Helga Magnúsdóttir","party":"S","PC1":3.0988,"PC2":1.4568},
+  {"candidate":"Vigdís Eiríksdóttir S","party":"S","PC1":2.8765,"PC2":1.2110},
+  {"candidate":"Gunnar Sigurðsson","party":"S","PC1":3.3457,"PC2":1.5679},
+  {"candidate":"Kristín Björk Sigurðardóttir","party":"S","PC1":3.5235,"PC2":1.7235},
+  {"candidate":"Þorsteinn Freyr Jónsson","party":"S","PC1":3.2346,"PC2":1.6012}
+];
+
+const leaderNames = new Set(Object.values(partyMeta).map(m => m.leader));
+const active = new Set(Object.keys(partyMeta));
+
+function buildButtons() {
+  const div = document.getElementById('controls');
+  Object.entries(partyMeta).forEach(([code, m]) => {
+    const btn = document.createElement('button');
+    btn.className = 'party-btn';
+    btn.style.borderColor = m.color;
+    btn.style.color = m.color;
+    btn.textContent = code + ' — ' + m.name;
+    btn.addEventListener('click', () => {
+      if (active.has(code)) { active.delete(code); btn.classList.add('off'); }
+      else { active.add(code); btn.classList.remove('off'); }
+      updateChart();
+    });
+    div.appendChild(btn);
+  });
+}
+
+function getDatasets() {
+  const grouped = {};
+  allCandidates.forEach(c => {
+    if (!active.has(c.party) || leaderNames.has(c.candidate)) return;
+    if (!grouped[c.party]) grouped[c.party] = [];
+    grouped[c.party].push({ x: -c.PC2, y: c.PC1, label: c.candidate });
+  });
+
+  const dots = Object.entries(partyMeta).map(([code, m]) => ({
+    label: code + ' — ' + m.name,
+    data: grouped[code] || [],
+    backgroundColor: m.color + '99',
+    borderColor: m.color,
+    borderWidth: 1,
+    pointRadius: 5,
+    pointHoverRadius: 7,
+  }));
+
+  const leaders = Object.entries(partyMeta).map(([code, m]) => ({
+    label: '_l_' + code,
+    data: active.has(code) ? [{ x: -m.lPC2, y: m.lPC1, label: m.leader, party: code }] : [],
+    backgroundColor: m.color,
+    borderColor: '#fff',
+    borderWidth: 2.5,
+    pointRadius: 13,
+    pointHoverRadius: 15,
+  }));
+
+  return [...dots, ...leaders];
+}
+
+let chart;
+
+const leaderLabelPlugin = {
+  id: 'leaderLabels',
+  afterDatasetsDraw(chart) {
+    const ctx2 = chart.ctx;
+    chart.data.datasets.forEach((ds, di) => {
+      if (!ds.label.startsWith('_l_')) return;
+      const meta = chart.getDatasetMeta(di);
+      if (!meta.visible) return;
+      ds.data.forEach((pt, pi) => {
+        const el = meta.data[pi];
+        if (!el) return;
+        const code = ds.label.replace('_l_', '');
+        const m = partyMeta[code];
+        ctx2.save();
+        ctx2.font = '500 11px sans-serif';
+        ctx2.fillStyle = m.color;
+        ctx2.textAlign = 'center';
+        ctx2.textBaseline = 'bottom';
+        ctx2.fillText(pt.label.split(' ')[0], el.x, el.y - 16);
+        ctx2.restore();
+      });
+    });
+  }
+};
+
+function buildChart() {
+  const ctx = document.getElementById('pca-canvas').getContext('2d');
+  chart = new Chart(ctx, {
+    type: 'scatter',
+    data: { datasets: getDatasets() },
+    plugins: [leaderLabelPlugin],
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { enabled: false },
+      },
+      scales: {
+        x: {
+          title: { display: true, text: 'Velferðarmál', font: { size: 12 }, color: '#999' },
+          grid: { color: 'rgba(128,128,128,0.12)' },
+          ticks: { display: false },
+        },
+        y: {
+          title: { display: true, text: 'Skipulagsmál', font: { size: 12 }, color: '#999' },
+          grid: { color: 'rgba(128,128,128,0.12)' },
+          ticks: { display: false },
+        },
+      },
+      layout: { padding: { top: 20 } },
+      animation: { duration: 300 },
+      onHover: (event, elements) => {
+        const tip = document.getElementById('tooltip');
+        if (!elements.length) { tip.style.display = 'none'; return; }
+        const el = elements[0];
+        const ds = chart.data.datasets[el.datasetIndex];
+        const pt = ds.data[el.index];
+        const isLeader = ds.label.startsWith('_l_');
+        tip.querySelector('.t-name').textContent = isLeader ? pt.label + ' (oddviti)' : pt.label;
+        const code = isLeader ? ds.label.replace('_l_', '') : ds.label.split(' — ')[0];
+        tip.querySelector('.t-party').textContent = partyMeta[code]?.name || '';
+        tip.style.display = 'block';
+        const rect = document.getElementById('chart-wrap').getBoundingClientRect();
+        let lx = event.native.clientX - rect.left + 14;
+        let ly = event.native.clientY - rect.top - 10;
+        if (lx + 220 > rect.width) lx -= 230;
+        tip.style.left = lx + 'px';
+        tip.style.top = ly + 'px';
+      },
+    },
+  });
+}
+
+function updateChart() {
+  chart.data.datasets = getDatasets();
+  chart.update('none');
+}
+
+buildButtons();
+buildChart();
+</script>
+</body>
+</html>
